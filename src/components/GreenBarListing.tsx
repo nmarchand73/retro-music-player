@@ -83,6 +83,8 @@ function drawInkLine(
 
 /** One printable row on continuous form = green OR white band. */
 const ROW_PX = 28;
+/** Tallest texture we ask the GPU for. */
+const MAX_SHEET_PX = 8192;
 /** Feed speed in paper-rows per second while playing. */
 const ROWS_PER_SEC = 1.35;
 
@@ -123,7 +125,6 @@ export function createGreenBarFloorTexture(
   /** Paper distance scrolled in pixels (positive = feed toward viewer). */
   let feedPx = 0;
   let lastTrackKey = '';
-  let lastDrawnFeedPx = Number.NaN;
   let listing: GreenBarListingDef = pickRandomGreenBarListing();
   let lines = buildListingLines(listing);
   const inkCode = createInkPattern('#142826', '#061210', 0x2a4f4c);
@@ -135,28 +136,13 @@ export function createGreenBarFloorTexture(
   texture.minFilter = THREE.LinearFilter;
   texture.magFilter = THREE.LinearFilter;
   texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
 
-  const update: GreenBarFloorHandle['update'] = ({ playing, dt, trackKey, title, text }) => {
-    const key = trackKey ?? '';
-    const trackChanged = key !== lastTrackKey;
-    if (trackChanged && key) {
-      lastTrackKey = key;
-      listing = pickRandomGreenBarListing();
-      lines = buildListingLines(listing, title, text);
-      feedPx = 0;
-      lastDrawnFeedPx = Number.NaN;
-    } else if (trackChanged) {
-      lastTrackKey = key;
-      lastDrawnFeedPx = Number.NaN;
-    }
-
-    if (playing) feedPx += dt * ROW_PX * ROWS_PER_SEC;
-
-    if (!trackChanged && !playing && lastDrawnFeedPx === feedPx) return;
-    if (!trackChanged && playing && Math.abs(feedPx - lastDrawnFeedPx) < 1.5) return;
-    lastDrawnFeedPx = feedPx;
-
+  /**
+   * Print one full loop of the listing. Done once per track; scrolling then only
+   * moves the texture offset, so nothing is redrawn or re-uploaded per frame.
+   */
+  const printSheet = () => {
     const margin = Math.max(32, width * 0.055);
     const textPad = Math.max(10, margin * 0.35);
     const textX = margin + textPad;
@@ -166,19 +152,20 @@ export function createGreenBarFloorTexture(
       28,
       Math.floor((width - margin - textPad - 12) / (fontSize * 0.58)),
     );
-    const period = lines.length * ROW_PX;
-    const feed = ((feedPx % period) + period) % period;
+    // Even row count so the green/white bands wrap without a seam.
+    const loopRows = lines.length % 2 === 0 ? lines.length : lines.length * 2;
+    const sheetRows = Math.min(loopRows, Math.floor(MAX_SHEET_PX / ROW_PX));
+    const sheetPx = sheetRows * ROW_PX;
+    if (canvas.height !== sheetPx) {
+      canvas.height = sheetPx;
+      texture.dispose(); // GPU storage has a fixed size: reallocate
+    }
 
     ctx.fillStyle = PAPER;
-    ctx.fillRect(0, 0, width, height);
+    ctx.fillRect(0, 0, width, sheetPx);
 
-    const firstRow = Math.floor(feed / ROW_PX) - 2;
-    const rowCount = Math.ceil(height / ROW_PX) + 4;
-
-    for (let i = 0; i < rowCount; i += 1) {
-      const row = firstRow + i;
-      const y = row * ROW_PX - feed;
-      if (y > height || y + ROW_PX < 0) continue;
+    for (let row = 0; row < sheetRows; row += 1) {
+      const y = row * ROW_PX;
 
       if (row % 2 === 0) {
         ctx.fillStyle = BAR;
@@ -201,7 +188,7 @@ export function createGreenBarFloorTexture(
         ctx.fill();
       }
 
-      const lineIndex = ((row % lines.length) + lines.length) % lines.length;
+      const lineIndex = row % lines.length;
       let line = lines[lineIndex] ?? '';
       if (line.length > maxChars) line = `${line.slice(0, maxChars - 1)}…`;
       const trimmed = line.trimStart();
@@ -214,20 +201,50 @@ export function createGreenBarFloorTexture(
     ctx.setLineDash([3, 4]);
     ctx.beginPath();
     ctx.moveTo(margin, 0);
-    ctx.lineTo(margin, height);
+    ctx.lineTo(margin, sheetPx);
     ctx.moveTo(width - margin, 0);
-    ctx.lineTo(width - margin, height);
+    ctx.lineTo(width - margin, sheetPx);
     ctx.stroke();
     ctx.setLineDash([]);
 
+    texture.repeat.y = height / sheetPx;
     texture.needsUpdate = true;
   };
 
-  update({ playing: false, dt: 0 });
+  /** Show the `height`-pixel window of the sheet that starts at `feedPx`. */
+  const scrollSheet = () => {
+    const sheetPx = canvas.height;
+    const offset = 1 - (height + feedPx) / sheetPx;
+    texture.offset.y = ((offset % 1) + 1) % 1;
+  };
+
+  const update: GreenBarFloorHandle['update'] = ({ playing, dt, trackKey, title, text }) => {
+    const key = trackKey ?? '';
+    if (key !== lastTrackKey) {
+      lastTrackKey = key;
+      if (key) {
+        listing = pickRandomGreenBarListing();
+        lines = buildListingLines(listing, title, text);
+        feedPx = 0;
+        printSheet();
+      }
+    }
+
+    if (playing) feedPx += dt * ROW_PX * ROWS_PER_SEC;
+    scrollSheet();
+  };
+
+  // The mono web font may arrive after the first print.
+  document.fonts.addEventListener('loadingdone', printSheet);
+  printSheet();
+  scrollSheet();
 
   return {
     texture,
     update,
-    dispose: () => texture.dispose(),
+    dispose: () => {
+      document.fonts.removeEventListener('loadingdone', printSheet);
+      texture.dispose();
+    },
   };
-};
+}

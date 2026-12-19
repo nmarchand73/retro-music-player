@@ -96,6 +96,7 @@ export function AmigaDemoScroll({ title, text, playing }: AmigaDemoScrollProps) 
     let sinStretch = makeSinTable(1);
     let charWidths: Float32Array | null = null;
     let textW = 1;
+    let fontPx = 11;
 
     /** Indices of glyphs the ball may land on (skip spaces / stars). */
     const landable: number[] = [];
@@ -137,10 +138,11 @@ export function AmigaDemoScroll({ title, text, playing }: AmigaDemoScrollProps) 
       const amp = height * (playing ? 0.045 : 0.03);
       sinY = makeSinTable(amp);
       sinStretch = makeSinTable(0.12);
+      charWidths = null; // size changed: re-measure on the next frame
     };
 
     const measureScroll = () => {
-      const fontPx = Math.max(11, Math.floor(height * 0.078));
+      fontPx = Math.max(11, Math.floor(height * 0.078));
       ctx.font = `800 ${fontPx}px "IBM Plex Mono", "Courier New", monospace`;
       charWidths = new Float32Array(scroll.length);
       let total = 0;
@@ -150,8 +152,14 @@ export function AmigaDemoScroll({ title, text, playing }: AmigaDemoScrollProps) 
         total += w;
       }
       textW = Math.max(total, 1);
-      return fontPx;
+      glyphCache.clear();
     };
+
+    // Web fonts may arrive after the first measure.
+    const invalidateMetrics = () => {
+      charWidths = null;
+    };
+    document.fonts.addEventListener('loadingdone', invalidateMetrics);
 
     resize();
     const observer = new ResizeObserver(() => resize());
@@ -304,6 +312,49 @@ export function AmigaDemoScroll({ title, text, playing }: AmigaDemoScrollProps) 
       ctx.restore();
     };
 
+    /**
+     * Glyph cache: gradient + outline text is costly to rasterize (notably in WebKit),
+     * so each letter/colour is painted once and then blitted.
+     */
+    const glyphCache = new Map<string, HTMLCanvasElement>();
+    const glyphSprite = (ch: string, chW: number, colorIndex: number, mirror: boolean) => {
+      const key = `${ch}|${colorIndex}|${mirror ? 1 : 0}`;
+      const cached = glyphCache.get(key);
+      if (cached) return cached;
+
+      const w = Math.ceil(chW + 8);
+      const h = Math.ceil(fontPx * 1.8);
+      const sprite = document.createElement('canvas');
+      sprite.width = Math.ceil(w * dpr);
+      sprite.height = Math.ceil(h * dpr);
+      const g = sprite.getContext('2d')!;
+      g.setTransform(sprite.width / w, 0, 0, sprite.height / h, 0, 0);
+      g.translate(w / 2, h / 2);
+      g.font = `800 ${fontPx}px "IBM Plex Mono", "Courier New", monospace`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+
+      const color = LETTER_COPPER[colorIndex]!;
+      const grad = g.createLinearGradient(0, -fontPx * 0.55, 0, fontPx * 0.55);
+      if (mirror) {
+        grad.addColorStop(0, 'rgba(80, 50, 140, 0.12)');
+        grad.addColorStop(0.5, color);
+        grad.addColorStop(1, 'rgba(255, 180, 120, 0.25)');
+      } else {
+        grad.addColorStop(0, '#fff8ee');
+        grad.addColorStop(0.35, color);
+        grad.addColorStop(1, '#3d2f8a');
+      }
+      g.lineWidth = 1.8;
+      g.strokeStyle = mirror ? 'rgba(20, 10, 40, 0.22)' : 'rgba(16, 6, 32, 0.4)';
+      g.strokeText(ch, 0, 0);
+      g.fillStyle = grad;
+      g.fillText(ch, 0, 0);
+
+      glyphCache.set(key, sprite);
+      return sprite;
+    };
+
     const drawScroll = (t: number, fontPx: number) => {
       if (!charWidths) measureScroll();
       const widths = charWidths!;
@@ -343,25 +394,14 @@ export function AmigaDemoScroll({ title, text, playing }: AmigaDemoScrollProps) 
             ctx.scale(1, opts.mirror ? -stretch * 0.85 : stretch);
 
             // Slow copper cycle — readable letter colors, gentle drift over time.
-            const color = LETTER_COPPER[
-              Math.floor((cx * 0.04 + t * 1.6 + i * 0.35) % LETTER_COPPER.length)
-            ]!;
-            const grad = ctx.createLinearGradient(0, -fontPx * 0.55, 0, fontPx * 0.55);
-            if (opts.mirror) {
-              grad.addColorStop(0, 'rgba(80, 50, 140, 0.12)');
-              grad.addColorStop(0.5, color);
-              grad.addColorStop(1, 'rgba(255, 180, 120, 0.25)');
-            } else {
-              grad.addColorStop(0, '#fff8ee');
-              grad.addColorStop(0.35, color);
-              grad.addColorStop(1, '#3d2f8a');
+            const n = LETTER_COPPER.length;
+            const colorIndex = Math.floor((((cx * 0.04 + t * 1.6 + i * 0.35) % n) + n) % n);
+            if (ch !== ' ') {
+              const sprite = glyphSprite(ch, chW, colorIndex, opts.mirror);
+              const w = sprite.width / dpr;
+              const h = sprite.height / dpr;
+              ctx.drawImage(sprite, -w / 2, -h / 2, w, h);
             }
-            ctx.lineWidth = 1.8;
-            ctx.strokeStyle = opts.mirror ? 'rgba(20, 10, 40, 0.22)' : 'rgba(16, 6, 32, 0.4)';
-            ctx.textAlign = 'center';
-            ctx.strokeText(ch, 0, 0);
-            ctx.fillStyle = grad;
-            ctx.fillText(ch, 0, 0);
 
             // Specular glint on crest of the wave
             if (!opts.mirror && !reduceMotion && playing && sine > sinY[64]! * 0.72) {
@@ -510,7 +550,7 @@ export function AmigaDemoScroll({ title, text, playing }: AmigaDemoScrollProps) 
       ctx.fillRect(0, height * 0.72, width, height * 0.28);
 
       drawStars(t);
-      const fontPx = measureScroll();
+      if (!charWidths) measureScroll();
       drawTitle(t, fontPx);
       drawScroll(t, fontPx);
       drawBounceBall(t, dt, fontPx);
@@ -520,6 +560,7 @@ export function AmigaDemoScroll({ title, text, playing }: AmigaDemoScrollProps) 
     return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();
+      document.fonts.removeEventListener('loadingdone', invalidateMetrics);
     };
   }, [playing, text, title]);
 
