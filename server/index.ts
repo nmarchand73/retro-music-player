@@ -7,6 +7,7 @@ import { searchLocalCatalog, getLocalTrack } from './data/localCatalog.js';
 import { DATA_ROOT, PROJECT_ROOT } from './paths.js';
 import {
   getAmigaTrack,
+  listAmigaCandidates,
   loadAmigaIndex,
   localAmigaStats,
   resolveAmigaCoverPath,
@@ -18,6 +19,7 @@ import { attachGameCover, attachGameCovers, resolveGameCoverPath } from './servi
 import { wavDurationSeconds } from './services/amigaDuration.js';
 import {
   getC64Track,
+  listC64Candidates,
   loadC64Index,
   localC64Stats,
   resolveC64FilePath,
@@ -25,6 +27,7 @@ import {
 } from './services/c64.js';
 import {
   getVgmTrack,
+  listVgmCandidates,
   loadVgmIndex,
   localVgmStats,
   resolveVgmFilePath,
@@ -33,6 +36,7 @@ import {
 import { isVgmplayAvailable, renderVgmWithVgmplay } from './services/vgmplay.js';
 import {
   getCpcTrack,
+  listCpcCandidates,
   loadCpcIndex,
   localCpcStats,
   resolveCpcFilePath,
@@ -57,6 +61,7 @@ import {
 import {
   findLocalSndhByTitle,
   getSndhTrack,
+  listSndhCandidates,
   loadSndhIndex,
   localSndhStats,
   resolveSndhFilePath,
@@ -65,6 +70,9 @@ import {
   sndhReferer,
 } from './services/sndh.js';
 import { readPrefs, writePrefs } from './prefs.js';
+import { readListening, recordListen } from './listening.js';
+import { pickRadioTrack, type RadioCandidate } from './services/radioPick.js';
+import { TOP_GAMES } from '../src/data/topGames.js';
 import type { DatabaseInfo, MusicPlatform, SearchField, SearchResponse, Track } from './types.js';
 
 const PORT = Number(process.env.PORT) || 3001;
@@ -72,7 +80,7 @@ const HOST = process.env.RETRO_MUSIC_DESKTOP === '1' ? '127.0.0.1' : '0.0.0.0';
 
 const app = express();
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '5mb' }));
 
 const COVER_HYDRATE_LIMIT = 200;
 
@@ -163,6 +171,72 @@ app.put('/api/prefs', async (req, res) => {
   } catch (err) {
     console.error('[prefs] write failed', err);
     res.status(500).json({ error: 'Failed to write prefs' });
+  }
+});
+
+const isTrackBody = (value: unknown): value is Track => {
+  const t = value as Track | null;
+  return Boolean(t && typeof t.id === 'string' && typeof t.source === 'string' && typeof t.artist === 'string');
+};
+
+app.get('/api/history', async (_req, res) => {
+  try {
+    const { plays } = await readListening();
+    res.json({ tracks: plays.slice(0, 100).map((entry) => entry.track) });
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : 'History failed' });
+  }
+});
+
+app.post('/api/history', async (req, res) => {
+  const kind = req.body?.kind;
+  const track = req.body?.track;
+  if (!['play', 'skip', 'broken'].includes(kind) || !isTrackBody(track)) {
+    res.status(400).json({ error: 'Expected kind and track' });
+    return;
+  }
+  try {
+    await recordListen(kind, track);
+    res.json({ ok: true });
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : 'History failed' });
+  }
+});
+
+app.post('/api/radio/next', async (req, res) => {
+  try {
+    const platforms = parseMachineList(String(req.body?.machines ?? '')) ?? [...MACHINE_IDS];
+    const favorites = (Array.isArray(req.body?.favorites) ? req.body.favorites : [])
+      .filter(isTrackBody)
+      .map((t: Track) => ({ key: `${t.source}:${t.id}`, artist: t.artist, game: t.game }));
+    const exclude = (Array.isArray(req.body?.exclude) ? req.body.exclude : []).map(String);
+
+    const lists: RadioCandidate[][] = await Promise.all([
+      listSndhCandidates(),
+      listAmigaCandidates(),
+      listCpcCandidates(),
+      listC64Candidates(),
+      listVgmCandidates(),
+    ]);
+    const { plays, skips, broken } = await readListening();
+    const pick = pickRadioTrack(lists.flat(), {
+      platforms,
+      favorites,
+      plays,
+      skips,
+      broken,
+      exclude,
+      topGames: TOP_GAMES.map((game) => game.searchQuery),
+      now: Date.now(),
+    });
+    const track = pick ? await loadLiveTrack(pick.candidate.source, pick.candidate.id) : null;
+    if (!pick || !track) {
+      res.status(404).json({ error: 'No track left for the radio' });
+      return;
+    }
+    res.json({ track: await attachGameCover(track), reason: pick.reason });
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : 'Radio failed' });
   }
 });
 

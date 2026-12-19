@@ -1,3 +1,4 @@
+import type { RadioCandidate } from './radioPick.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { matchesAllTokens, matchesNormalizedGame, normalizeGameKey, searchTokens } from '../searchQuery.js';
@@ -398,4 +399,18 @@ export async function getC64Track(id: string): Promise<Track | null> {
   const index = await loadC64Index();
   const local = index.find((record) => record.id === id);
   return local ? toTrack(local) : null;
+}
+
+/** Lightweight view of the whole index, for the radio draw. */
+export async function listC64Candidates(): Promise<RadioCandidate[]> {
+  return (await loadC64Index()).map((r) => ({
+    source: 'c64',
+    platform: 'c64',
+    id: r.id,
+    title: r.title,
+    artist: r.artist,
+    game: r.game,
+    durationSeconds: r.durationSeconds,
+    originalGame: r.originalGame,
+  }));
 }

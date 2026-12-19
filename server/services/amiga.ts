@@ -1,3 +1,4 @@
+import type { RadioCandidate } from './radioPick.js';
 import { watch } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -636,4 +637,18 @@ export async function searchAmiga(
     .sort((a, b) => b.score - a.score || a.record.title.localeCompare(b.record.title));
 
   return ranked.slice(0, limit).map((entry) => toTrack(entry.record));
+}
+
+/** Lightweight view of the whole index, for the radio draw. */
+export async function listAmigaCandidates(): Promise<RadioCandidate[]> {
+  return (await loadAmigaIndex()).map((r) => ({
+    source: 'amiga',
+    platform: 'amiga',
+    id: r.id,
+    title: r.title,
+    artist: r.artist,
+    game: r.game,
+    durationSeconds: r.durationSeconds,
+    originalGame: r.originalGame,
+  }));
 }

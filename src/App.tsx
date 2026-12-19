@@ -10,6 +10,7 @@ import { useLibraryFilters } from './hooks/useLibraryFilters';
 import { useBookmarks } from './hooks/useBookmarks';
 import { useFxPreviewTracks } from './hooks/useFxPreviewTracks';
 import { useMusicPlayer } from './hooks/useMusicPlayer';
+import { useRadio } from './hooks/useRadio';
 import { useMiniTooNowPlaying } from './hooks/useMiniTooNowPlaying';
 import { useMiniTooSettings } from './hooks/useMiniTooSettings';
 import { useVisualizerSettings } from './hooks/useVisualizerSettings';
@@ -46,17 +47,18 @@ function App() {
   const player = useMusicPlayer(audioFx);
   const { bookmarks, isBookmarked, toggleBookmark, patchBookmark, reorderBookmark, moveBookmark } =
     useBookmarks();
+  const radio = useRadio(player, machinesParam, bookmarks);
   const reportedDurationRef = useRef<string | null>(null);
   const visibleTracks = useMemo(() => {
-    const source = view === 'bookmarks' ? bookmarks : tracks;
+    const source = view === 'bookmarks' ? bookmarks : view === 'recent' ? radio.history : tracks;
     const sorted =
-      view === 'bookmarks' && sort === 'match' ? source : sortTracks(source, sort, query);
+      view !== 'library' && sort === 'match' ? source : sortTracks(source, sort, query);
     return sorted.filter((track) => {
       if (playableOnly && !isTrackPlayable(track, uadeAvailable)) return false;
       if (originalOnly && track.originalGame === false) return false;
       return true;
     });
-  }, [bookmarks, originalOnly, playableOnly, query, sort, tracks, uadeAvailable, view]);
+  }, [bookmarks, originalOnly, playableOnly, query, radio.history, sort, tracks, uadeAvailable, view]);
 
   const runSearch = useCallback(
     async (
@@ -179,6 +181,15 @@ function App() {
   const playAdjacent = useCallback((track: Track | undefined) => {
     if (track) playTrack(track);
   }, [playTrack]);
+  const { active: radioActive, previous: radioPrevious, next: radioNext } = radio;
+  const goPrevious = useCallback(() => {
+    if (radioActive) radioPrevious();
+    else playAdjacent(previousTrack);
+  }, [playAdjacent, previousTrack, radioActive, radioPrevious]);
+  const goNext = useCallback(() => {
+    if (radioActive) radioNext();
+    else playAdjacent(nextTrack);
+  }, [nextTrack, playAdjacent, radioActive, radioNext]);
 
   const handleFacetSearch = useCallback((search: LibrarySearch) => {
     setView('library');
@@ -206,9 +217,11 @@ function App() {
           return;
         }
       }
+      radio.pass();
+      radio.stop();
       void playTrack(track);
     },
-    [currentTrackId, pause, playTrack, player.status, resume],
+    [currentTrackId, pause, playTrack, player.status, radio, resume],
   );
 
   const handlePlayPause = useCallback(() => {
@@ -240,12 +253,12 @@ function App() {
       }
       if (event.code === 'ArrowLeft' && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
-        playAdjacent(previousTrack);
+        goPrevious();
         return;
       }
       if (event.code === 'ArrowRight' && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
-        playAdjacent(nextTrack);
+        goNext();
         return;
       }
       if (event.code === 'ArrowLeft') {
@@ -262,7 +275,7 @@ function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handlePlayPause, nextTrack, playAdjacent, player.duration, player.position, previousTrack, seek]);
+  }, [goNext, goPrevious, handlePlayPause, player.duration, player.position, seek]);
 
   return (
     <div className="app-shell">
@@ -320,7 +333,16 @@ function App() {
             </select>
           </label>
           <button type="submit">Search</button>
+          <button
+            type="button"
+            className="radio-button"
+            aria-pressed={radio.active}
+            onClick={radio.active ? radio.stop : radio.start}
+          >
+            {radio.active ? '■ Radio' : '▶ Radio'}
+          </button>
         </form>
+        {radio.notice ? <p className="radio-notice">{radio.notice}</p> : null}
       </header>
 
       <main className="content-grid">
@@ -401,8 +423,9 @@ function App() {
           position={player.position}
           duration={player.duration}
           error={player.error}
-          hasPrevious={Boolean(previousTrack)}
-          hasNext={Boolean(nextTrack)}
+          hasPrevious={radio.active ? radio.hasPrevious : Boolean(previousTrack)}
+          hasNext={radio.active || Boolean(nextTrack)}
+          radioReason={radio.reason}
           bookmarked={player.currentTrack ? isBookmarked(player.currentTrack) : false}
           onToggleBookmark={() => {
             if (player.currentTrack) toggleBookmark(player.currentTrack);
@@ -422,10 +445,13 @@ function App() {
           trackerSong={player.trackerSong}
           trackerPlayback={player.trackerPlayback}
           onPlayPause={handlePlayPause}
-          onStop={player.stop}
+          onStop={() => {
+            radio.stop();
+            player.stop();
+          }}
           onSeek={player.seek}
-          onPrevious={() => playAdjacent(previousTrack)}
-          onNext={() => playAdjacent(nextTrack)}
+          onPrevious={goPrevious}
+          onNext={goNext}
         />
       </div>
     </div>

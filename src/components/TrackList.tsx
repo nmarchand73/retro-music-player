@@ -24,7 +24,7 @@ import type { AudioFxSettings, FxPreset } from '../lib/audioFxBus';
 import type { FxPreviewTracks } from '../hooks/useFxPreviewTracks';
 import type { VisualizerMode } from '../utils/visualizerMode';
 
-export type LibraryView = 'library' | 'bookmarks' | 'top-games' | 'insights' | 'settings';
+export type LibraryView = 'library' | 'recent' | 'bookmarks' | 'top-games' | 'insights' | 'settings';
 
 interface TrackListProps {
   tracks: Track[];
@@ -320,6 +320,8 @@ function viewHeading(view: LibraryView): string {
   switch (view) {
     case 'library':
       return 'Library Results';
+    case 'recent':
+      return 'Recently Listened';
     case 'bookmarks':
       return 'Bookmarks';
     case 'top-games':
@@ -417,6 +419,14 @@ export function TrackList({
       <button
         type="button"
         role="tab"
+        aria-selected={view === 'recent'}
+        onClick={() => onView('recent')}
+      >
+        Recent
+      </button>
+      <button
+        type="button"
+        role="tab"
         aria-selected={view === 'bookmarks'}
         onClick={() => onView('bookmarks')}
       >
@@ -463,7 +473,7 @@ export function TrackList({
         >
           {(Object.entries(SORT_LABELS) as [SortKey, string][]).map(([value, label]) => (
             <option key={value} value={value}>
-              {view === 'bookmarks' && value === 'match' ? 'Custom order' : label}
+              {view === 'bookmarks' && value === 'match' ? 'Custom order' : view === 'recent' && value === 'match' ? 'Latest first' : label}
             </option>
           ))}
         </select>
@@ -538,7 +548,9 @@ export function TrackList({
           {listTools}
         </header>
         <p className="empty-search">
-          {view === 'bookmarks'
+          {view === 'recent'
+            ? 'Nothing here yet. A track shows up after 20 seconds of listening.'
+            : view === 'bookmarks'
             ? 'No bookmarks yet. Mark a title in the library to keep it here.'
             : `No tracks found for ${SEARCH_FIELD_LABELS[searchField].toLowerCase()}. Try another term, or switch the search field.`}
         </p>
@@ -547,7 +559,9 @@ export function TrackList({
   }
 
   const subtitle =
-    view === 'bookmarks'
+    view === 'recent'
+      ? `${tracks.length} recently heard`
+      : view === 'bookmarks'
       ? `${tracks.length} saved ${tracks.length === 1 ? 'title' : 'titles'}${
           bookmarkCustomOrder
             ? ' · drag to reorder'

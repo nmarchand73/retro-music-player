@@ -1,3 +1,4 @@
+import type { RadioCandidate } from './radioPick.js';
 import * as cheerio from 'cheerio';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -525,4 +526,18 @@ export function sndhDownloadUrl(id: string): string {
 
 export function sndhReferer(id: string): string {
   return `${SNDH_BASE}/?ID=${id}`;
+}
+
+/** Lightweight view of the whole index, for the radio draw. */
+export async function listSndhCandidates(): Promise<RadioCandidate[]> {
+  return (await loadSndhIndex()).map((r) => ({
+    source: 'sndh',
+    platform: 'atari',
+    id: r.id,
+    title: r.title,
+    artist: r.artist,
+    game: r.game,
+    durationSeconds: r.durationSeconds,
+    originalGame: r.originalGame,
+  }));
 }

@@ -139,7 +139,7 @@ select:focus-visible,
 
 .search-form {
   display: grid;
-  grid-template-columns: minmax(180px, 1.8fr) auto auto auto;
+  grid-template-columns: minmax(180px, 1.8fr) auto auto auto auto;
   gap: 0.55rem;
   max-width: 72rem;
   align-items: end;
@@ -3437,4 +3437,14 @@ select:focus-visible,
   .insight-track-list {
     max-height: none;
   }
+}
+
+.radio-button[aria-pressed='true'] {
+  filter: brightness(0.82);
+}
+
+.radio-notice,
+.player-radio-reason {
+  font-size: 0.75rem;
+  color: var(--ink-muted);
 }

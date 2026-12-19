@@ -1,3 +1,4 @@
+import type { RadioCandidate } from './radioPick.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { matchesAllTokens, searchTokens } from '../searchQuery.js';
@@ -323,4 +324,18 @@ export async function searchVgm(query: string, field: SearchField): Promise<Trac
 export function invalidateVgmIndex(): void {
   indexPromise = null;
   indexRetryDone = false;
+}
+
+/** Lightweight view of the whole index, for the radio draw. */
+export async function listVgmCandidates(): Promise<RadioCandidate[]> {
+  return (await loadVgmIndex()).map((r) => ({
+    source: 'vgm',
+    platform: 'arcade',
+    id: r.id,
+    title: r.title,
+    artist: r.artist,
+    game: r.game,
+    durationSeconds: r.durationSeconds,
+    originalGame: true,
+  }));
 }

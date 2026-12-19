@@ -103,3 +103,33 @@ export async function putPrefs(patch: ClientPrefsPayload): Promise<void> {
     body: JSON.stringify(patch),
   });
 }
+
+export type ListenKind = 'play' | 'skip' | 'broken';
+
+export async function reportListen(kind: ListenKind, track: Track): Promise<void> {
+  await fetch(`${API_BASE}/history`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kind, track }),
+  });
+}
+
+export async function fetchHistory(): Promise<Track[]> {
+  const response = await fetch(`${API_BASE}/history`);
+  if (!response.ok) throw new Error('Failed to load history');
+  return ((await response.json()) as { tracks: Track[] }).tracks;
+}
+
+export async function fetchRadioTrack(
+  machines: string,
+  favorites: readonly Track[],
+  exclude: readonly string[],
+): Promise<{ track: Track; reason: string }> {
+  const response = await fetch(`${API_BASE}/radio/next`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ machines, favorites, exclude }),
+  });
+  if (!response.ok) throw new Error('No track available for the radio');
+  return response.json() as Promise<{ track: Track; reason: string }>;
+}

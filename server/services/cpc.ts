@@ -1,3 +1,4 @@
+import type { RadioCandidate } from './radioPick.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { matchesAllTokens, matchesNormalizedGame, normalizeGameKey, searchTokens } from '../searchQuery.js';
@@ -495,4 +496,18 @@ export async function getCpcTrack(id: string): Promise<Track | null> {
   const index = await loadCpcIndex();
   const local = index.find((record) => record.id === id);
   return local ? toTrack(local) : null;
+}
+
+/** Lightweight view of the whole index, for the radio draw. */
+export async function listCpcCandidates(): Promise<RadioCandidate[]> {
+  return (await loadCpcIndex()).map((r) => ({
+    source: 'cpc',
+    platform: 'cpc',
+    id: r.id,
+    title: r.title,
+    artist: r.artist,
+    game: r.game,
+    durationSeconds: r.durationSeconds,
+    originalGame: r.originalGame,
+  }));
 }

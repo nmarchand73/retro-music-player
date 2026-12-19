@@ -43,6 +43,7 @@ interface PlayerBarProps {
   duration: number;
   error: string | null;
   hasPrevious: boolean;
+  radioReason?: string | null;
   hasNext: boolean;
   onPlayPause: () => void;
   onStop: () => void;
@@ -328,6 +329,7 @@ export function PlayerBar({
   duration,
   error,
   hasPrevious,
+  radioReason = null,
   hasNext,
   onPlayPause,
   onStop,
@@ -441,6 +443,7 @@ export function PlayerBar({
                   {track.artist}
                   {status === 'loading' ? ' · Loading…' : ''}
                 </span>
+                {radioReason ? <span className="player-radio-reason">{radioReason}</span> : null}
               </div>
             </>
           ) : (
@@ -489,6 +492,11 @@ export function PlayerBar({
             <span>{showPause ? 'Pause' : 'Play'}</span>
             {showPause ? <PauseIcon /> : <PlayIcon />}
           </button>
+          {radioReason ? (
+            <button type="button" onClick={onNext} aria-label="Next track">
+              <NextIcon />
+            </button>
+          ) : null}
         </div>
       </footer>
     );
@@ -535,6 +543,7 @@ export function PlayerBar({
                   {track.game ? ` · ${track.game}` : ''}
                   {status === 'loading' ? ' · Loading…' : ''}
                 </span>
+                {radioReason ? <span className="player-radio-reason">{radioReason}</span> : null}
                 {track.platform ? (
                   <span className="player-platform-chip" data-platform={track.platform}>
                     {playerPlatformLabel(track.platform)}

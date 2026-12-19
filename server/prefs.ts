@@ -11,7 +11,7 @@ export type StoredPrefs = {
   minitoo?: unknown;
 };
 
-function prefsFilePath(): string {
+export function prefsFilePath(): string {
   const override = process.env.RETRO_MUSIC_PREFS_PATH?.trim();
   if (override) return path.resolve(override);
 

@@ -155,6 +155,7 @@ export function useMusicPlayer(audioFx: AudioFxSettings = DEFAULT_AUDIO_FX_SETTI
   const ymOutputRateRef = useRef(YM_SAMPLE_RATE);
   const ymSeekingRef = useRef(false);
   const endedRef = useRef(false);
+  const loadGenRef = useRef(0);
   const onEndedRef = useRef<(() => void) | null>(null);
   const progressTimerRef = useRef<number | null>(null);
   const vgmPlayerRef = useRef<VgmPlayInstance | null>(null);
@@ -209,6 +210,7 @@ export function useMusicPlayer(audioFx: AudioFxSettings = DEFAULT_AUDIO_FX_SETTI
   };
 
   const stopAll = useCallback(() => {
+    loadGenRef.current += 1;
     clearProgressTimer();
     ymPausedRef.current = false;
 
@@ -638,6 +640,7 @@ export function useMusicPlayer(audioFx: AudioFxSettings = DEFAULT_AUDIO_FX_SETTI
   const playTrack = useCallback(
     async (track: Track) => {
       stopAll();
+      const generation = loadGenRef.current;
       setState({
         status: 'loading',
         currentTrack: track,
@@ -663,6 +666,7 @@ export function useMusicPlayer(audioFx: AudioFxSettings = DEFAULT_AUDIO_FX_SETTI
         const ctx = audioContextRef.current ?? new AudioContext();
         audioContextRef.current = ctx;
         if (ctx.state === 'suspended') await ctx.resume();
+        if (generation !== loadGenRef.current) return;
 
         // Digi SNDH (Goldrunner, …) is rendered server-side with psgplay — same family as
         // https://sndh.atari.org/ — because ym2149-wasm only plays a short digi burst then silence.
@@ -713,6 +717,7 @@ export function useMusicPlayer(audioFx: AudioFxSettings = DEFAULT_AUDIO_FX_SETTI
 
         await playMod(arrayBuffer, ctx);
       } catch (error) {
+        if (generation !== loadGenRef.current) return;
         setState((prev) => ({
           ...prev,
           status: 'error',
